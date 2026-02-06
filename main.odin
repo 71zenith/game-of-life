@@ -7,9 +7,10 @@ import rl "vendor:raylib"
 
 
 BOX_SIZE :: 40
-WINDOW_WIDTH :: 1200
-WINDOW_HEIGHT :: 800
-PHY_FPS :: 60.0
+WINDOW_WIDTH :: 2944
+WINDOW_HEIGHT :: 1840
+SLIDER :: 5
+
 
 MODE :: enum {
 	DRAW,
@@ -23,6 +24,7 @@ hexToRL :: proc "contextless" (hex: int) -> rl.Color {
 BG := hexToRL(0x121212)
 FG := hexToRL(0xEEEEEE)
 HG := hexToRL(0x87D7FF)
+TG := hexToRL(0xFFAF00)
 
 
 nearest :: proc() -> rl.Vector2 {
@@ -42,7 +44,6 @@ draw_grid :: proc() {
 draw_cur :: proc(near: rl.Vector2) {
 	rl.DrawRectangleLinesEx({near.x, near.y, BOX_SIZE, BOX_SIZE}, 3, HG)
 }
-
 
 alive_next_state_for_alive :: proc(
 	point: rl.Vector2,
@@ -111,36 +112,42 @@ main :: proc() {
 
 	revives: [dynamic]rl.Vector2
 	defer delete(revives)
-
 	mode: MODE
 
-	delta: f32 = 1.0 / PHY_FPS
+	fps: f32 = 30.0
+	delta: f32 = 1.0 / fps
 	time: f32 = 0
+
+	generation := 0
 
 	gl.InitHint(gl.PLATFORM, gl.PLATFORM_X11)
 	rl.InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Game of Life")
 
 	for (!rl.WindowShouldClose()) {
+		// Simulate the next state
 		if mode == .SIMULATE {
 			frameTime := rl.GetFrameTime()
 			time += frameTime
 			for time >= delta {
-                time-=delta
-				for p in alive {
-					if !alive_next_state_for_alive(p, &alive, &near) {
-						append_elem(&dies, p)
+				generation += 1
+				time -= delta
+				for cell in alive {
+					if !alive_next_state_for_alive(cell, &alive, &near) ||
+					   cell.y > (WINDOW_HEIGHT * 1.1) ||
+					   cell.x > (WINDOW_WIDTH * 1.1) {
+						append(&dies, cell)
 					}
 				}
-				for p in near {
-					if alive_next_state_for_dead(p, &alive) {
-						append_elem(&revives, p)
+				for cell in near {
+					if alive_next_state_for_dead(cell, &alive) {
+						append(&revives, cell)
 					}
 				}
-				for p in dies {
-					delete_key(&alive, p)
+				for cell in dies {
+					delete_key(&alive, cell)
 				}
-				for p in revives {
-					alive[p] = {}
+				for cell in revives {
+					alive[cell] = {}
 				}
 				clear(&dies)
 				clear(&revives)
@@ -150,6 +157,8 @@ main :: proc() {
 		rl.BeginDrawing()
 		rl.ClearBackground(BG)
 		draw_grid()
+
+		// Draw cells
 		if mode == .DRAW {
 			rl.DrawText("Drawing...", 10, 10, 50, HG)
 			cursor := nearest()
@@ -159,25 +168,37 @@ main :: proc() {
 			if rl.IsMouseButtonDown(rl.MouseButton.RIGHT) {
 				delete_key(&alive, cursor)
 			}
-			for box in alive {
-				rl.DrawRectangleV(box, {BOX_SIZE, BOX_SIZE}, FG)
+			for cells in alive {
+				rl.DrawRectangleV(cells, {BOX_SIZE, BOX_SIZE}, FG)
 			}
 			draw_cur(cursor)
 		} else {
 			rl.DrawText("Simulating....", 10, 10, 50, HG)
-			for box in alive {
-				rl.DrawRectangleV(box, {BOX_SIZE, BOX_SIZE}, FG)
+			for cell in alive {
+				rl.DrawRectangleV(cell, {BOX_SIZE, BOX_SIZE}, FG)
 			}
 		}
 
+		// Draw Stats
+		rl.DrawText(fmt.ctprintfln("Generation: %d", generation), 10, 80, 50, TG)
+		rl.DrawText(fmt.ctprintfln("Speed: %2.2f/s", 1 / delta), 10, 150, 50, TG)
+		rl.DrawText(fmt.ctprintfln("Alive: %d", len(alive)), 10, 220, 50, TG)
+
 		rl.EndDrawing()
 
+		// Handle Keys
 		#partial switch key := rl.GetKeyPressed(); key {
 		case .Q:
 			rl.CloseWindow()
 		case .SPACE:
 			mode = .DRAW if mode == .SIMULATE else .SIMULATE
-		case .ESCAPE:
+		case .H:
+			fps -= SLIDER
+			delta = 1 / fps
+		case .L:
+			fps += SLIDER
+			delta = 1 / fps
+		case .CAPS_LOCK:
 			clear(&alive)
 		}
 	}
@@ -189,4 +210,3 @@ main :: proc() {
 //  2. Living cell with 2 or 3 live neighbours **lives**
 //  3. Living cell with 3 or more live neighbours **dies**
 //  4. Dead cell with 3 live neighbours **lives**
-
