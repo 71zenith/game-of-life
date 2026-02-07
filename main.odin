@@ -1,15 +1,29 @@
 package game_of_life
 
 import "core:fmt"
-import "core:mem"
+import "core:math/rand"
 import gl "vendor:glfw"
 import rl "vendor:raylib"
 
+cells :: map[rl.Vector2]struct{}
 
-BOX_SIZE :: 40
+BOX_SIZE :: 45
 WINDOW_WIDTH :: 2944
 WINDOW_HEIGHT :: 1840
 SLIDER :: 5
+
+COLORS := []int {
+	0x00AFAF,
+	0x5FD7D7,
+	0xFFAF00,
+	0xFF5F87,
+	0x5FAFFF,
+	0xFF87AF,
+	0x5FAF5F,
+	0xAF87FF,
+	0x87D7FF,
+	0xFFFFFF,
+}
 
 
 MODE :: enum {
@@ -21,10 +35,10 @@ hexToRL :: proc "contextless" (hex: int) -> rl.Color {
 	return rl.Color{u8((hex >> 16) & 0xFF), u8((hex >> 8) & 0xFF), u8(hex & 0xFF), 255}
 }
 
-BG := hexToRL(0x121212)
-FG := hexToRL(0xEEEEEE)
-HG := hexToRL(0x87D7FF)
-TG := hexToRL(0xFFAF00)
+BACKGROUND := hexToRL(0x121212)
+HEAD_COLOR := hexToRL(0x87D7FF)
+STAT_COLOR := hexToRL(0xFFAF00)
+FOREGROUND : rl.Color
 
 
 nearest :: proc() -> rl.Vector2 {
@@ -34,27 +48,27 @@ nearest :: proc() -> rl.Vector2 {
 
 draw_grid :: proc() {
 	for i in 0 ..= WINDOW_WIDTH / BOX_SIZE {
-		rl.DrawLineEx({f32(i * BOX_SIZE), 0}, {f32(i * BOX_SIZE), WINDOW_HEIGHT}, 1, FG)
+		rl.DrawLineEx({f32(i * BOX_SIZE), 0}, {f32(i * BOX_SIZE), WINDOW_HEIGHT}, 1, FOREGROUND)
 	}
 	for i in 0 ..= WINDOW_HEIGHT / BOX_SIZE {
-		rl.DrawLineEx({0, f32(i * BOX_SIZE)}, {WINDOW_WIDTH, f32(i * BOX_SIZE)}, 1, FG)
+		rl.DrawLineEx({0, f32(i * BOX_SIZE)}, {WINDOW_WIDTH, f32(i * BOX_SIZE)}, 1, FOREGROUND)
 	}
 }
 
 draw_cur :: proc(near: rl.Vector2) {
-	rl.DrawRectangleLinesEx({near.x, near.y, BOX_SIZE, BOX_SIZE}, 3, HG)
+	rl.DrawRectangleLinesEx({near.x, near.y, BOX_SIZE, BOX_SIZE}, 3, HEAD_COLOR)
 }
 
 alive_next_state_for_alive :: proc(
 	point: rl.Vector2,
-	cells, near: ^map[rl.Vector2]struct{},
+	alive, near: ^cells,
 ) -> bool {
 	count := 0
 	for dy in -1 ..= 1 {
 		for dx in -1 ..= 1 {
 			if dx == 0 && dy == 0 do continue
 			neighbor := rl.Vector2{point.x + f32(dx * BOX_SIZE), point.y + f32(dy * BOX_SIZE)}
-			if neighbor in cells {
+			if neighbor in alive {
 				count += 1
 			} else {
 				near[neighbor] = {}
@@ -64,13 +78,13 @@ alive_next_state_for_alive :: proc(
 	return count == 2 || count == 3
 }
 
-alive_next_state_for_dead :: proc(point: rl.Vector2, cells: ^map[rl.Vector2]struct{}) -> bool {
+alive_next_state_for_dead :: proc(point: rl.Vector2, alive: ^cells) -> bool {
 	count := 0
 	for dy in -1 ..= 1 {
 		for dx in -1 ..= 1 {
 			if dx == 0 && dy == 0 do continue
 			neighbor := rl.Vector2{point.x + f32(dx * BOX_SIZE), point.y + f32(dy * BOX_SIZE)}
-			if neighbor in cells {
+			if neighbor in alive {
 				count += 1
 			}
 		}
@@ -101,6 +115,8 @@ main :: proc() {
 		}
 	}
 
+
+	// state variables
 	alive := make(map[rl.Vector2]struct{})
 	defer delete(alive)
 
@@ -112,6 +128,8 @@ main :: proc() {
 
 	revives: [dynamic]rl.Vector2
 	defer delete(revives)
+
+	// simulation vars
 	mode: MODE
 
 	fps: f32 = 30.0
@@ -119,6 +137,11 @@ main :: proc() {
 	time: f32 = 0
 
 	generation := 0
+
+	color_ptr := 0
+
+	// raylib
+    FOREGROUND = hexToRL(COLORS[rand.int_max(len(COLORS))])
 
 	gl.InitHint(gl.PLATFORM, gl.PLATFORM_X11)
 	rl.InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Game of Life")
@@ -133,8 +156,8 @@ main :: proc() {
 				time -= delta
 				for cell in alive {
 					if !alive_next_state_for_alive(cell, &alive, &near) ||
-					   cell.y > (WINDOW_HEIGHT * 1.1) ||
-					   cell.x > (WINDOW_WIDTH * 1.1) {
+					   cell.y > (WINDOW_HEIGHT * 1.3) ||
+					   cell.x > (WINDOW_WIDTH * 1.3) {
 						append(&dies, cell)
 					}
 				}
@@ -155,12 +178,12 @@ main :: proc() {
 			}
 		}
 		rl.BeginDrawing()
-		rl.ClearBackground(BG)
+		rl.ClearBackground(BACKGROUND)
 		draw_grid()
 
 		// Draw cells
 		if mode == .DRAW {
-			rl.DrawText("Drawing...", 10, 10, 50, HG)
+			rl.DrawText("Drawing...", 10, 10, 50, HEAD_COLOR)
 			cursor := nearest()
 			if rl.IsMouseButtonDown(rl.MouseButton.LEFT) {
 				alive[cursor] = {}
@@ -169,20 +192,20 @@ main :: proc() {
 				delete_key(&alive, cursor)
 			}
 			for cells in alive {
-				rl.DrawRectangleV(cells, {BOX_SIZE, BOX_SIZE}, FG)
+				rl.DrawRectangleV(cells, {BOX_SIZE, BOX_SIZE}, FOREGROUND)
 			}
 			draw_cur(cursor)
 		} else {
-			rl.DrawText("Simulating....", 10, 10, 50, HG)
+			rl.DrawText("Simulating....", 10, 10, 50, HEAD_COLOR)
 			for cell in alive {
-				rl.DrawRectangleV(cell, {BOX_SIZE, BOX_SIZE}, FG)
+				rl.DrawRectangleV(cell, {BOX_SIZE, BOX_SIZE}, FOREGROUND)
 			}
 		}
 
 		// Draw Stats
-		rl.DrawText(fmt.ctprintfln("Generation: %d", generation), 10, 80, 50, TG)
-		rl.DrawText(fmt.ctprintfln("Speed: %2.2f/s", 1 / delta), 10, 150, 50, TG)
-		rl.DrawText(fmt.ctprintfln("Alive: %d", len(alive)), 10, 220, 50, TG)
+		rl.DrawText(fmt.ctprintfln("Generation: %d", generation), 10, 80, 50, STAT_COLOR)
+		rl.DrawText(fmt.ctprintfln("Speed: %2.2f/s", 1 / delta), 10, 150, 50, STAT_COLOR)
+		rl.DrawText(fmt.ctprintfln("Alive: %.2d", len(alive)), 10, 220, 50, STAT_COLOR)
 
 		rl.EndDrawing()
 
@@ -194,10 +217,17 @@ main :: proc() {
 			mode = .DRAW if mode == .SIMULATE else .SIMULATE
 		case .H:
 			fps -= SLIDER
-			delta = 1 / fps
+			delta = 1 / max(1, fps)
+			if (delta == 1) do fps = 0
 		case .L:
 			fps += SLIDER
 			delta = 1 / fps
+		case .S:
+			fps = 30
+			delta = 1 / fps
+		case .C:
+			color_ptr = (color_ptr + 1) % len(COLORS)
+			FOREGROUND = hexToRL(COLORS[color_ptr])
 		case .CAPS_LOCK:
 			clear(&alive)
 		}
@@ -210,3 +240,4 @@ main :: proc() {
 //  2. Living cell with 2 or 3 live neighbours **lives**
 //  3. Living cell with 3 or more live neighbours **dies**
 //  4. Dead cell with 3 live neighbours **lives**
+
